@@ -1,0 +1,24 @@
+---
+description: Vỏ chung HTML/CSS/JS thuần cho game trên GitHub Pages
+alwaysApply: true
+---
+
+# Vỏ và cách làm UI
+
+- Không React, không framework, không bước build. HTML, CSS, JavaScript module thuần. GitHub Pages phục vụ file tĩnh.
+- Màu UI gom trong `css/shell.css` `:root`. Tone neon chỉ một mã mỗi màu: `--tone-white`, `--tone-green`, `--tone-red`, `--tone-yellow`. Glow/opacity dùng `color-mix` từ tone đó, không thêm hex xanh/vàng/đỏ khác. Lá bài có biến riêng (`--card-*`).
+- Vỏ dùng chung: `css/shell.css`, `css/home.css`, `js/shared/` (+ `index.js`), khối `.shell` trong `index.html` và `404.html`. Game sau copy các phần đó; mỗi game khóa một bản riêng. `js/core.js` là cấu hình riêng từng game.
+- **Clone game mới:** header + footer dùng chung (copy `.shell-header` / `.shell-footer`); **chỉ khác body** trong `#app`. Đổi tên game trên header; footer giữ nguyên. Bắt buộc copy nguyên `js/shared/` (không sửa). Tạo `js/core.js` với `peerPrefix` / `title` riêng. File game chỉ `import` từ `./shared/index.js`. Không đổi key `game-user` / `game-has-room`, không tự `setItem` hồ sơ/form rời.
+- Form vào phòng / popup xin tên: `createEntry` (shared). `view-home.js` chỉ ghép entry + hướng dẫn luật riêng game.
+- Mã phòng / PeerJS / route: qua `./shared/index.js` (`isRoomCode`, `createRoomNet`, `roomCodeFromPath`, …). Peer id: `roomNet` từ `js/core.js`.
+- Nút mới dùng `styleButton(el, { tone, shape })` từ shared.
+  - `tone`: `white` | `green` | `red` | `yellow`
+  - `shape`: `square` | `wide`
+- Mũi tên hướng dùng `chevronIcon(direction)` với `left` | `right` | `up` | `down`.
+- Nút mã phòng dùng `createRoomCluster(code)` → **wide yellow**, chiều ngang cố định, chữ **Mã phòng:** + mã.
+- Header: tên game vàng gold neon; game bài có thêm bốn chất ♠ ♥ ♦ ♣. Nav nhà/back là **square white** qua `setupShellNav`.
+- Popup có ô nhập phải chịu được bàn phím điện thoại; đã có `bindKeyboardSafeOverlays()`.
+- Trang chủ: không popup bắt tên; checkbox **Đã có phòng** dưới ô tên (nhớ `sessionStorage` `game-has-room`); nút full ngang **Tạo phòng**, tick thì hiện ô mã và đổi nút thành **Vào phòng** (không popup mã).
+- Không tự dựng framework component. Chỉ thêm CSS/JS vỏ khi nhiều màn hoặc nhiều game thật sự dùng chung.
+- PeerJS: URL/UI chỉ mã 5 ký tự; peer id = `{peerPrefix}{mã}` từ `core.js` (tiến lên: `bai-tien-len-`). Shared không hard-code prefix.
+- Luật chơi, đánh bài, so tổ hợp nằm ở game (host/guest/view, cards), không nhét vào `js/shared/`.

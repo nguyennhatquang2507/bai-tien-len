@@ -1,0 +1,22 @@
+---
+description: Sửa code thì cập nhật DOMAIN.md vì file đó giữ domain của cả project
+alwaysApply: true
+---
+
+# DOMAIN.md giữ domain của project
+
+`DOMAIN.md` mô tả bản đang chạy: luật chơi, vào phòng / trang chủ, hồ sơ user, một ván / lượt, bàn, mạng, vỏ giao diện người chơi thấy, và những gì cố ý không làm. Không ghi việc chưa làm.
+
+Khi sửa code mà đổi những điều đó, sửa `DOMAIN.md` trong cùng lượt, trước khi kết thúc. Viết lại cho đúng hành vi mới. Không thêm mục việc sẽ làm.
+
+Đổi tên biến, sửa lỗi không đổi cách chơi, hoặc chỉnh bên trong không đổi thứ người chơi thấy thì để nguyên `DOMAIN.md`.
+
+Đổi thứ người chơi thấy thì phải sửa: nút, màu neon, header/footer, popup, form trang chủ, hướng dẫn cách chơi/luật trên trang chủ, chữ trên nút mã phòng, cách thoát phòng, luật thắng thua / cộng điểm.
+
+Ví dụ phải sửa `DOMAIN.md`:
+
+- Đổi luật so bài / tổ hợp đánh
+- Trang chủ đổi form vào phòng
+- Đổi độ dài tên, field hồ sơ `game-user` (`id` / `name`, …)
+
+Ví dụ không sửa: đổi cách xào bài bên trong mà người chơi vẫn thấy xào rồi chia như cũ.

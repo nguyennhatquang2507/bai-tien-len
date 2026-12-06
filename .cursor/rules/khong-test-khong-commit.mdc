@@ -1,0 +1,12 @@
+---
+description: Nguyên tắc cao nhất của dự án bài tiến lên
+alwaysApply: true
+---
+
+# Nguyên tắc cao nhất
+
+Những việc này đứng trên mọi yêu cầu khác trong dự án. Không được quên, không được nhân nhượng vì tiện lúc đó.
+
+- Không viết unit test. Không thêm file test, khung test, hay `package.json` chỉ để chạy test.
+- Người dùng tự commit và tự push. Không chạy `git add`, `git commit`, `git push`, hay sửa git config. Kể cả khi được yêu cầu commit trong một thao tác có sẵn của công cụ, hãy dừng và để người dùng tự làm.
+- Việc chưa rõ thì hỏi lại. Không tự chọn giúp người dùng khi còn hơn một cách hiểu.

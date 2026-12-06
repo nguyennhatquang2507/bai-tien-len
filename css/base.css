@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+.noscript {
+  padding: 1rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
