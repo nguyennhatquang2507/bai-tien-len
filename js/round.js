@@ -1,5 +1,5 @@
 import { defaultRules, normalizeRules } from "./rules.js";
-import { pointsForFinish } from "./cards.js";
+import { lastRankOf } from "./cards.js";
 
 export const REPLAY_GUARD_MS = 2000;
 export const MAX_SEATS = 4;
@@ -268,29 +268,31 @@ export function appendPlayLog(room, entry) {
   return { ...room, playLog: [...log, entry] };
 }
 
-export function finishHand(room, finishOrder, deck = null) {
+/**
+ * Kết thúc ván. `rankById` tùy chọn (tới trắng đồng hạng bét); không có thì suy từ finishOrder.
+ */
+export function finishHand(room, finishOrder, deck = null, rankById = null) {
   const order = finishOrder.slice();
+  const inHandSeats = dealOrder(room).filter((seat) => seat.inHand);
+  const ranks = rankById && typeof rankById === "object"
+    ? { ...rankById }
+    : Object.fromEntries(order.map((id, index) => [id, index]));
+  const lastRank = lastRankOf(ranks);
   const stats = { ...room.stats };
-  const scores = {};
-  const players = dealOrder(room)
-    .filter((seat) => seat.inHand)
-    .map((seat) => {
-      const points = pointsForFinish(order, seat.id);
-      scores[seat.id] = points;
-      const prev = stats[seat.id] || blankStats();
-      stats[seat.id] = {
-        hands: prev.hands + 1,
-        wins: (prev.wins || 0) + points,
-      };
-      const rank = order.indexOf(seat.id);
-      return {
-        id: seat.id,
-        name: seat.name,
-        place: seat.place,
-        rank,
-        points,
-      };
-    });
+  const players = inHandSeats.map((seat) => {
+    const rank = typeof ranks[seat.id] === "number" ? ranks[seat.id] : order.indexOf(seat.id);
+    const prev = stats[seat.id] || blankStats();
+    stats[seat.id] = {
+      hands: prev.hands + 1,
+      wins: (prev.wins || 0) + (rank === 0 ? 1 : 0),
+    };
+    return {
+      id: seat.id,
+      name: seat.name,
+      place: seat.place,
+      rank,
+    };
+  });
   const winner = players.find((player) => player.rank === 0) || null;
   const deckSnap = Array.isArray(deck)
     ? deck.map((card) => ({ rank: card.rank, suit: card.suit }))
@@ -298,6 +300,7 @@ export function finishHand(room, finishOrder, deck = null) {
   return {
     ...room,
     phase: "result",
+    finishOrder: order,
     dealt: {},
     pulseSeatId: null,
     ready: {},
@@ -305,13 +308,14 @@ export function finishHand(room, finishOrder, deck = null) {
     pile: null,
     resultAt: Date.now(),
     lastWinnerId: winner?.id || room.lastWinnerId,
-    result: { scores, finishOrder: order },
+    result: { finishOrder: order, rankById: ranks, lastRank },
     history: [
       ...(room.history || []),
       {
         handId: room.handId,
         winnerName: winner ? winner.name : "",
         players,
+        lastRank,
         deck: deckSnap,
       },
     ],

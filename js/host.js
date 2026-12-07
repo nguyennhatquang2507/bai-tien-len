@@ -1,4 +1,4 @@
-import { canPlayOn, lowestCard } from "./cards.js";
+import { canPlayOn, lowestCard, rankInstantWins, sortCards } from "./cards.js";
 import { createDeckBox } from "./deck-box.js";
 import {
   HAND_SIZE,
@@ -197,6 +197,33 @@ export function createHostSession({ me, send, onChange, rules }) {
     }
     if (token !== handToken) return;
 
+    syncHandCounts();
+
+    const instantEntries = dealOrder(room)
+      .filter((seat) => seat.inHand)
+      .map((seat) => ({ id: seat.id, place: seat.place, cards: hands[seat.id] || [] }));
+    const instant = rankInstantWins(instantEntries);
+    if (instant) {
+      room = {
+        ...room,
+        pulseSeatId: null,
+        pile: null,
+        pileBy: null,
+        passed: {},
+        turnId: null,
+        freePlay: true,
+        openingCard: null,
+        mustInclude: null,
+      };
+      room = finishHand(room, instant.finishOrder, handDeck, instant.rankById);
+      handDeck = null;
+      box = null;
+      selectedIds = [];
+      starting = false;
+      publish("result");
+      return;
+    }
+
     const allDealt = Object.values(hands).flat();
     const opening = findOpening(allDealt);
     const winnerStillHere = Boolean(
@@ -205,7 +232,6 @@ export function createHostSession({ me, send, onChange, rules }) {
     const startWithOpening = !winnerStillHere;
     const turnId = startWithOpening ? holderOf(opening) : room.lastWinnerId;
 
-    syncHandCounts();
     room = {
       ...room,
       phase: "play",
@@ -274,6 +300,7 @@ export function createHostSession({ me, send, onChange, rules }) {
       : {};
     if (!canPlayOn(chosen, room.freePlay ? null : room.pile, room.rules, opts)) return;
 
+    const played = sortCards(chosen);
     hands[id] = hand.filter((card) => !unique.includes(card.id));
     if (id === me.id) {
       myCards = hands[id].map((card) => ({ ...card }));
@@ -291,7 +318,7 @@ export function createHostSession({ me, send, onChange, rules }) {
     room = {
       ...room,
       finishOrder,
-      pile: chosen.map((card) => ({ ...card })),
+      pile: played.map((card) => ({ ...card })),
       pileBy: id,
       passed,
       freePlay: false,
@@ -301,16 +328,23 @@ export function createHostSession({ me, send, onChange, rules }) {
       kind: "play",
       by: id,
       name: seat?.name || "",
-      cards: chosen.map((card) => ({ id: card.id, rank: card.rank, suit: card.suit })),
+      cards: played.map((card) => ({ id: card.id, rank: card.rank, suit: card.suit })),
     });
-    if (completeIfNeeded()) return;
-    // Hết bài: vẫn để người sau chặt/bỏ; cả bàn bỏ mới clearTrick → hưởng sái.
+    // Chỉ còn ≤1 người còn bài → kết thúc ván (không phải hưởng sái, không bắt Bỏ).
+    // publish play trước để lá lên bàn + guest xóa tay, rồi mới result.
+    if (activePlayers(room).length <= 1) {
+      publish("play");
+      completeIfNeeded();
+      return;
+    }
+    // Còn ≥2 người còn bài: hết bài vẫn để người sau chặt/bỏ; cả bàn bỏ mới clearTrick → hưởng sái.
     const next = nextTurnId(room, id);
     if (!next || next === id) {
       room = clearTrick(room, id);
     } else {
       room = { ...room, turnId: next };
     }
+    if (room.freePlay && completeIfNeeded()) return;
     publish("play");
   }
 
@@ -333,6 +367,7 @@ export function createHostSession({ me, send, onChange, rules }) {
     } else {
       room = { ...room, turnId: next };
     }
+    if (completeIfNeeded()) return;
     publish("pass");
   }
 
@@ -422,6 +457,12 @@ export function createHostSession({ me, send, onChange, rules }) {
       } else {
         selectedIds = [...selectedIds, cardId];
       }
+      render();
+    },
+    clearSelection() {
+      if (room.phase !== "play") return;
+      if (!selectedIds.length) return;
+      selectedIds = [];
       render();
     },
     replay() {

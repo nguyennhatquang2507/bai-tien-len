@@ -76,7 +76,7 @@ Khi user bảo clone / tạo game mới từ bài cào (hoặc copy vỏ):
 - Không popup bắt tên trên `/`.
 - Form (entry): ô tên → checkbox **Đã có phòng** → nút full ngang **Tạo phòng** / **Vào phòng**.
 - Busy: **Đang tạo phòng...** / **Đang vào phòng...**.
-- `/{mã}` chưa tên: popup **Vào phòng**.
+- `/{mã}`: về trang chủ, điền mã (+ tên nếu có); đủ thì vào phòng; thiếu tên → lỗi dưới ô tên **Tên không được để trống.** Không popup bắt tên.
 - Guide trong `view-home.js` — nội dung riêng game.
 
 ## Nút
@@ -99,6 +99,8 @@ button.innerHTML = chevronIcon("left");
 
 ## Popup và bàn phím
 
+`openPopup({ title, body, onClose, sheetClass, mount, allowOutsideClose })` — khung popup dùng chung (title + body + × + bấm ngoài). Export từ `./shared/index.js`.
+
 `bindKeyboardSafeOverlays()` — gọi một lần lúc boot trong `main.js`.
 
 ## Chơi thử
@@ -110,6 +112,6 @@ button.innerHTML = chevronIcon("left");
 ## Kiểm tra nhanh
 
 - Trang chủ `/`: không popup tên; tick **Đã có phòng** nhớ `game-has-room`
-- `/{mã}`: back + confirm thoát; chưa tên thì popup **Vào phòng**
+- `/{mã}`: có tên → vào phòng; chưa tên → trang chủ + mã sẵn + lỗi tên trống
 - Import game chỉ từ `./shared/index.js`
 - Tên lưu `game-user`

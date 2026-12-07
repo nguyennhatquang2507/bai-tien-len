@@ -1,5 +1,4 @@
-import { canPlayOn, rankLabel, rankTone, sortCards } from "./cards.js";
-import { rulesSummary } from "./rules.js";
+import { canPlayOn, lastRankOf, rankLabel, rankTone, sortCards } from "./cards.js";
 import { allReady, allReplay, canMarkReplay } from "./round.js";
 
 export function toVisible({ room, myId, myCards, selectedIds, isHost, notice }) {
@@ -21,6 +20,8 @@ export function toVisible({ room, myId, myCards, selectedIds, isHost, notice }) 
   let action = null;
   if (room.phase === "lobby") {
     action = room.ready[myId] ? "ready-done" : "ready";
+  } else if ((room.phase === "play" || room.phase === "dealing" || room.phase === "shuffling") && !inHand) {
+    action = "spectate";
   } else if (room.phase === "play" && inHand && !finished.includes(myId)) {
     action = "play";
   } else if (room.phase === "result") {
@@ -32,21 +33,29 @@ export function toVisible({ room, myId, myCards, selectedIds, isHost, notice }) 
   const showDeal = isHost && (room.phase === "lobby" || room.phase === "result");
   const canDeal = showDeal && (allReady(room) || allReplay(room));
   const total = room.seats.filter((seat) => seat.inHand).length;
+  const rankById = room.result?.rankById || null;
+  const lastRank = room.result?.lastRank ?? (rankById ? lastRankOf(rankById) : null);
 
   const seats = room.seats.map((seat) => {
     const count = room.phase === "dealing" || room.phase === "shuffling"
       ? (room.dealt?.[seat.id] || 0)
       : (room.handCount?.[seat.id] ?? (seat.id === myId && myCards ? myCards.length : 0));
-    const rankIndex = finished.indexOf(seat.id);
-    const ranked = rankIndex >= 0;
+    const rankedByMap = rankById && typeof rankById[seat.id] === "number";
+    const rankIndex = rankedByMap ? rankById[seat.id] : finished.indexOf(seat.id);
+    const ranked = rankedByMap || rankIndex >= 0;
     let label = null;
-    if (room.phase === "result" && room.result?.scores) {
-      const points = room.result.scores[seat.id];
-      const order = room.result.finishOrder || finished;
-      const idx = order.indexOf(seat.id);
-      label = idx >= 0 ? `${rankLabel(idx, order.length)} · +${points}` : null;
+    const watching = !seat.inHand && (
+      room.phase === "play"
+      || room.phase === "dealing"
+      || room.phase === "shuffling"
+      || room.phase === "result"
+    );
+    if (room.phase === "result" && ranked) {
+      label = rankLabel(rankIndex, total, lastRank);
     } else if (ranked) {
-      label = rankLabel(rankIndex, Math.max(total, finished.length));
+      label = rankLabel(rankIndex, Math.max(total, finished.length), lastRank);
+    } else if (watching) {
+      label = "👀";
     } else if (room.phase === "play" && room.passed?.[seat.id]) {
       label = "Bỏ";
     } else if ((room.phase === "play" || room.phase === "dealing" || room.phase === "shuffling") && seat.inHand) {
@@ -60,12 +69,13 @@ export function toVisible({ room, myId, myCards, selectedIds, isHost, notice }) 
       isMe: seat.id === myId,
       isHostSeat: seat.id === room.hostId,
       inHand: seat.inHand,
+      watching,
       ready: Boolean(room.ready[seat.id]),
       turn: room.turnId === seat.id,
       passed: Boolean(room.passed?.[seat.id]),
       finished: ranked,
       rankIndex: ranked ? rankIndex : null,
-      rankTone: ranked ? rankTone(rankIndex, Math.max(total, finished.length)) : null,
+      rankTone: ranked ? rankTone(rankIndex, Math.max(total, finished.length), lastRank) : null,
       cardCount: count,
       label,
       outcome: ranked && rankIndex === 0 ? "win" : ranked ? "done" : null,
@@ -89,13 +99,17 @@ export function toVisible({ room, myId, myCards, selectedIds, isHost, notice }) 
     fresh: dealing && index === shownMine.length - 1 && room.pulseSeatId === myId,
   }));
 
-  const pile = (room.pile || []).map((card) => ({ ...card, up: true }));
+  const pile = sortCards(room.pile || []).map((card) => ({ ...card, up: true }));
   let playOrder = 0;
   const playLog = (room.playLog || [])
     .map((entry) => {
       if (entry?.kind !== "play" && entry?.kind !== "pass") return { ...entry };
       playOrder += 1;
-      return { ...entry, order: playOrder };
+      const next = { ...entry, order: playOrder };
+      if (entry.kind === "play" && Array.isArray(entry.cards)) {
+        next.cards = sortCards(entry.cards);
+      }
+      return next;
     })
     .reverse();
 
@@ -118,7 +132,7 @@ export function toVisible({ room, myId, myCards, selectedIds, isHost, notice }) 
     notice: notice || "",
     canReorder: isHost && (room.phase === "lobby" || room.phase === "result"),
     shuffling: room.phase === "shuffling",
-    rulesText: rulesSummary(room.rules),
+    rules: room.rules,
     history: [...(room.history || [])].reverse(),
   };
 }

@@ -80,6 +80,23 @@ export function createGuestSession({ myId, send, onChange }) {
         myCards = myCards.filter((card) => !played.has(card.id));
         selectedIds = [];
       }
+      // Phòng hờ: handCount lệch (vd. result bỏ qua nhánh play) thì cắt tay cho khớp.
+      if (myCards && room) {
+        const count = room.handCount?.[myId];
+        if (typeof count === "number" && myCards.length > count) {
+          if (count <= 0) {
+            myCards = [];
+            selectedIds = [];
+          } else if (selectedIds.length) {
+            const drop = new Set(selectedIds);
+            const next = myCards.filter((card) => !drop.has(card.id));
+            if (next.length === count) {
+              myCards = next;
+              selectedIds = [];
+            }
+          }
+        }
+      }
       render();
     },
     ready() {
@@ -100,6 +117,12 @@ export function createGuestSession({ myId, send, onChange }) {
       } else {
         selectedIds = [...selectedIds, cardId];
       }
+      render();
+    },
+    clearSelection() {
+      if (!room || room.phase !== "play") return;
+      if (!selectedIds.length) return;
+      selectedIds = [];
       render();
     },
     replay() {

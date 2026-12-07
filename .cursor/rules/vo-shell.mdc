@@ -9,7 +9,7 @@ alwaysApply: true
 - Màu UI gom trong `css/shell.css` `:root`. Tone neon chỉ một mã mỗi màu: `--tone-white`, `--tone-green`, `--tone-red`, `--tone-yellow`. Glow/opacity dùng `color-mix` từ tone đó, không thêm hex xanh/vàng/đỏ khác. Lá bài có biến riêng (`--card-*`).
 - Vỏ dùng chung: `css/shell.css`, `css/home.css`, `js/shared/` (+ `index.js`), khối `.shell` trong `index.html` và `404.html`. Game sau copy các phần đó; mỗi game khóa một bản riêng. `js/core.js` là cấu hình riêng từng game.
 - **Clone game mới:** header + footer dùng chung (copy `.shell-header` / `.shell-footer`); **chỉ khác body** trong `#app`. Đổi tên game trên header; footer giữ nguyên. Bắt buộc copy nguyên `js/shared/` (không sửa). Tạo `js/core.js` với `peerPrefix` / `title` riêng. File game chỉ `import` từ `./shared/index.js`. Không đổi key `game-user` / `game-has-room`, không tự `setItem` hồ sơ/form rời.
-- Form vào phòng / popup xin tên: `createEntry` (shared). `view-home.js` chỉ ghép entry + hướng dẫn luật riêng game.
+- Form vào phòng: `createEntry` (shared). `view-home.js` chỉ ghép entry + hướng dẫn luật riêng game. Link `/{mã}` về trang chủ, điền mã; đủ tên thì vào phòng, thiếu tên thì lỗi dưới ô tên.
 - Mã phòng / PeerJS / route: qua `./shared/index.js` (`isRoomCode`, `createRoomNet`, `roomCodeFromPath`, …). Peer id: `roomNet` từ `js/core.js`.
 - Nút mới dùng `styleButton(el, { tone, shape })` từ shared.
   - `tone`: `white` | `green` | `red` | `yellow`

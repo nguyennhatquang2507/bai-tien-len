@@ -23,7 +23,9 @@ export function compareCards(a, b) {
 }
 
 export function sortCards(cards) {
-  return cards.slice().sort(compareCards);
+  const list = cards || [];
+  if (list.length <= 1) return list.slice();
+  return list.slice().sort(compareCards);
 }
 
 export function lowestCard(cards) {
@@ -66,6 +68,7 @@ export function classifyCombo(cards, rules = {}) {
   }
 
   if (n === 4 && sameRank(list)) {
+    if (!rules.tuQuy) return null;
     return { type: "quad", cards: list, high: list[3], length: 4 };
   }
 
@@ -77,7 +80,8 @@ export function classifyCombo(cards, rules = {}) {
     }
   }
 
-  if (rules.doiThong && n >= 6 && n % 2 === 0 && ranksNoTwo(list)) {
+  // Đôi thông: đúng 3 / 4 / 5 đôi liên tiếp (không gồm 2), khi bật Đôi thông.
+  if (rules.doiThong && (n === 6 || n === 8 || n === 10) && ranksNoTwo(list)) {
     const byRank = new Map();
     for (const card of list) {
       const bucket = byRank.get(card.rank) || [];
@@ -85,22 +89,29 @@ export function classifyCombo(cards, rules = {}) {
       byRank.set(card.rank, bucket);
     }
     const rankKeys = [...byRank.keys()].sort((a, b) => RANK_INDEX[a] - RANK_INDEX[b]);
-    if (
-      rankKeys.length === n / 2
+    const pairCount = rankKeys.length;
+    const okShape = pairCount === n / 2
       && rankKeys.every((rank) => byRank.get(rank).length === 2)
-      && consecutiveRanks(rankKeys.map((rank) => RANK_INDEX[rank]))
-    ) {
+      && consecutiveRanks(rankKeys.map((rank) => RANK_INDEX[rank]));
+    if (okShape && (pairCount === 3 || pairCount === 4 || pairCount === 5)) {
       return {
         type: "seq-pairs",
         cards: list,
         high: list[n - 1],
-        length: rankKeys.length,
-        pairCount: rankKeys.length,
+        length: pairCount,
+        pairCount,
       };
     }
   }
 
   return null;
+}
+
+/** Được mở vòng mới khi nắm cái. Đè cùng loại: canBeatSameType. */
+function canLeadCombo(play, rules) {
+  if (play?.type === "seq-pairs") return Boolean(rules.doiThong);
+  if (play?.type === "quad") return Boolean(rules.tuQuy);
+  return true;
 }
 
 function isHeoSingle(combo) {
@@ -115,7 +126,11 @@ function isHeoTriple(combo) {
   return combo?.type === "triple" && combo.high.rank === "2";
 }
 
-function sameTypeBeat(play, table) {
+/**
+ * Cùng loại tổ hợp thì chặt lẫn nhau bằng lá cao nhất (số rồi chất).
+ * Lẻ/đôi/ba/tứ quý; sảnh cùng độ dài; đôi thông cùng số đôi (3 vs 3, 4 vs 4).
+ */
+export function canBeatSameType(play, table) {
   if (!play || !table) return false;
   if (play.type !== table.type) return false;
   if (play.type === "straight" && play.length !== table.length) return false;
@@ -123,19 +138,36 @@ function sameTypeBeat(play, table) {
   return compareCards(play.high, table.high) > 0;
 }
 
+/**
+ * Chặt khác loại.
+ * Tứ quý: heo lẻ, đôi heo; (+ Đôi thông) 3 đôi thông.
+ * 3: heo lẻ, đôi heo.
+ * 4: heo lẻ, đôi heo, 3 heo; (+ Tứ quý) tứ quý.
+ * 5: heo lẻ, đôi heo, 3 heo; 3/4 đôi thông; (+ Tứ quý) tứ quý.
+ */
 function canChop(play, table, rules) {
-  if (!rules.chatHeo || !play || !table) return false;
+  if (!play || !table) return false;
 
-  if (rules.tuQuyChatHeo && play.type === "quad") {
+  if (rules.tuQuy && play.type === "quad") {
+    if (isHeoSingle(table) || isHeoPair(table)) return true;
+    if (rules.doiThong && table.type === "seq-pairs" && table.pairCount === 3) return true;
+  }
+
+  if (rules.doiThong && play.type === "seq-pairs" && play.pairCount === 3) {
     if (isHeoSingle(table) || isHeoPair(table)) return true;
   }
 
-  if (rules.baDoiThongChatDoiHeo && play.type === "seq-pairs" && play.pairCount === 3) {
-    if (isHeoPair(table)) return true;
+  if (rules.doiThong && play.type === "seq-pairs" && play.pairCount === 4) {
+    if (isHeoSingle(table) || isHeoPair(table) || isHeoTriple(table)) return true;
+    if (rules.tuQuy && table.type === "quad") return true;
   }
 
-  if (rules.bonDoiThongChatBaHeo && play.type === "seq-pairs" && play.pairCount >= 4) {
-    if (isHeoTriple(table) || table.type === "quad") return true;
+  if (rules.doiThong && play.type === "seq-pairs" && play.pairCount === 5) {
+    if (isHeoSingle(table) || isHeoPair(table) || isHeoTriple(table)) return true;
+    if (table.type === "seq-pairs" && (table.pairCount === 3 || table.pairCount === 4)) {
+      return true;
+    }
+    if (rules.tuQuy && table.type === "quad") return true;
   }
 
   return false;
@@ -149,34 +181,141 @@ export function canPlayOn(playCards, tableCards, rules, options = {}) {
     const id = options.mustInclude.id || options.mustInclude;
     if (!playCards.some((card) => card.id === id)) return false;
   }
-  if (!tableCards?.length) return true;
+  if (!tableCards?.length) return canLeadCombo(play, rules);
   const table = classifyCombo(tableCards, rules);
   if (!table) return false;
-  if (sameTypeBeat(play, table)) return true;
+  if (canBeatSameType(play, table)) return true;
   return canChop(play, table, rules);
 }
 
-export function rankLabel(orderIndex, total) {
+/** lastRank = bậc chót (đồng hạng bét dùng chung). */
+export function rankLabel(orderIndex, total, lastRank = null) {
   if (total <= 1) return "Nhất";
+  const chot = lastRank == null ? total - 1 : lastRank;
   if (orderIndex === 0) return "Nhất";
-  if (orderIndex === total - 1) return "Bét";
+  if (orderIndex === chot) return "Bét";
   if (orderIndex === 1) return "Nhì";
   if (orderIndex === 2) return "Ba";
   return `Hạng ${orderIndex + 1}`;
 }
 
 /** Neon hạng: 4 người tím/xanh dương/xanh lá; 3 bỏ tím; 2 chỉ xanh lá. Bét không màu. */
-export function rankTone(orderIndex, playerCount) {
+export function rankTone(orderIndex, playerCount, lastRank = null) {
   const palette = ["purple", "blue", "green"];
-  if (orderIndex < 0 || playerCount < 2 || orderIndex >= playerCount - 1) return null;
+  const chot = lastRank == null ? playerCount - 1 : lastRank;
+  if (orderIndex < 0 || playerCount < 2 || orderIndex === chot) return null;
   const used = palette.slice(palette.length - (playerCount - 1));
   return used[orderIndex] || null;
 }
 
-/** Điểm từ hạng chót: chót 0, mỗi bậc trên +1. finishOrder[0] = nhất. */
-export function pointsForFinish(finishOrder, playerId) {
-  const total = finishOrder.length;
-  const index = finishOrder.indexOf(playerId);
-  if (index < 0) return 0;
-  return total - 1 - index;
+export function lastRankOf(rankById) {
+  let last = 0;
+  for (const value of Object.values(rankById || {})) {
+    if (typeof value === "number" && value > last) last = value;
+  }
+  return last;
+}
+
+const INSTANT_KIND_RANK = {
+  quad2: 0,
+  dragon: 1,
+  seq6: 2,
+};
+
+const DRAGON_RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
+
+function cardsByRank(hand) {
+  const map = new Map();
+  for (const card of hand || []) {
+    const bucket = map.get(card.rank) || [];
+    bucket.push(card);
+    map.set(card.rank, bucket);
+  }
+  return map;
+}
+
+function findSeqPairsWin(hand, pairCount) {
+  const byRank = cardsByRank(hand);
+  const maxStart = RANKS.length - 1 - pairCount; // exclude trailing 2
+  let best = null;
+  for (let start = 0; start <= maxStart; start += 1) {
+    const ranks = RANKS.slice(start, start + pairCount);
+    if (ranks.some((rank) => rank === "2")) continue;
+    if (!ranks.every((rank) => (byRank.get(rank) || []).length >= 2)) continue;
+    const cards = [];
+    for (const rank of ranks) {
+      cards.push(...sortCards(byRank.get(rank)).slice(-2));
+    }
+    const high = sortCards(cards)[cards.length - 1];
+    if (!best || compareCards(high, best.high) > 0) {
+      best = { high };
+    }
+  }
+  return best;
+}
+
+/** Tới trắng trên tay 13 lá: tứ quý heo > sảnh rồng > 6 đôi thông. */
+export function findInstantWin(hand) {
+  const list = hand || [];
+  if (list.length < 4) return null;
+
+  const byRank = cardsByRank(list);
+  const twos = byRank.get("2") || [];
+  if (twos.length >= 4) {
+    return { kind: "quad2", high: sortCards(twos).at(-1) };
+  }
+
+  const hasDragon = DRAGON_RANKS.every((rank) => (byRank.get(rank) || []).length >= 1);
+  if (hasDragon) {
+    const ace = sortCards(byRank.get("A") || []).at(-1);
+    if (ace) return { kind: "dragon", high: ace };
+  }
+
+  const seq6 = findSeqPairsWin(list, 6);
+  if (seq6) return { kind: "seq6", high: seq6.high };
+
+  return null;
+}
+
+export function compareInstantWins(a, b) {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  const kindDiff = INSTANT_KIND_RANK[a.kind] - INSTANT_KIND_RANK[b.kind];
+  if (kindDiff !== 0) return kindDiff;
+  return -compareCards(a.high, b.high);
+}
+
+/**
+ * Xếp hạng tới trắng: người có bài mạnh hơn trước; không tới trắng đồng hạng bét.
+ * Trả { finishOrder, rankById } — finishOrder: tới trắng đã sort rồi tới người bét (thứ tự chỗ).
+ */
+export function rankInstantWins(entries) {
+  const winners = [];
+  const losers = [];
+  for (const entry of entries || []) {
+    const win = findInstantWin(entry.cards);
+    if (win) winners.push({ id: entry.id, win, place: entry.place ?? 0 });
+    else losers.push({ id: entry.id, place: entry.place ?? 0 });
+  }
+  if (winners.length === 0) return null;
+
+  winners.sort((a, b) => {
+    const cmp = compareInstantWins(a.win, b.win);
+    if (cmp !== 0) return cmp;
+    return a.place - b.place;
+  });
+  losers.sort((a, b) => a.place - b.place);
+
+  const rankById = {};
+  winners.forEach((item, index) => {
+    rankById[item.id] = index;
+  });
+  const lastRank = winners.length;
+  for (const item of losers) rankById[item.id] = lastRank;
+
+  return {
+    finishOrder: [...winners.map((item) => item.id), ...losers.map((item) => item.id)],
+    rankById,
+  };
 }

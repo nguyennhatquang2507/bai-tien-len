@@ -32,17 +32,15 @@ function field(labelText, input) {
 }
 
 /**
- * Tạo section.home với form (và popup xin tên nếu cần).
+ * Tạo section.home với form.
  * Game tự thêm hướng dẫn rồi gắn vào root.
  */
 export function createEntry({
   error,
+  nameError,
   busy,
   name,
   code,
-  requireName,
-  nameButton,
-  onName,
   onRemember,
   onCreate,
   onJoin,
@@ -60,126 +58,92 @@ export function createEntry({
   namePanel.className = "panel";
   namePanel.append(field("Tên", nameInput));
 
-  if (requireName) {
-    const popup = document.createElement("div");
-    popup.className = "overlay";
-    const popupForm = document.createElement("form");
-    popupForm.className = "sheet";
-    const asked = document.createElement("input");
-    asked.value = name || "";
-    asked.maxLength = NAME_MAX_LENGTH;
-    asked.autocomplete = "nickname";
-    asked.placeholder = "Tên của bạn";
-    const save = document.createElement("button");
-    save.type = "submit";
-    save.textContent = nameButton || "Xong";
-    popupForm.append(field("Tên", asked), save);
-    if (error) {
-      const note = document.createElement("p");
-      note.className = "home-error";
-      note.textContent = error;
-      popupForm.append(note);
-    }
-    const syncAsked = () => {
-      save.disabled = !isValidName(asked.value);
-    };
-    asked.addEventListener("input", syncAsked);
-    syncAsked();
-    popupForm.addEventListener("click", (event) => event.stopPropagation());
-    popupForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!save.disabled) onName(asked.value);
-    });
-    popup.append(popupForm);
-    screen.append(popup);
-    namePanel.inert = true;
+  if (nameError) {
+    const note = document.createElement("p");
+    note.className = "home-error";
+    note.textContent = nameError;
+    namePanel.append(note);
   }
 
-  if (!requireName) {
-    let joining = Boolean(code) || readHasRoom();
+  let joining = Boolean(code) || readHasRoom();
 
-    const hasRoom = document.createElement("label");
-    hasRoom.className = "home-has-room";
-    const hasRoomCheck = document.createElement("input");
-    hasRoomCheck.type = "checkbox";
-    hasRoomCheck.checked = joining;
-    const hasRoomText = document.createElement("span");
-    hasRoomText.textContent = "Đã có phòng";
-    hasRoom.append(hasRoomCheck, hasRoomText);
-    namePanel.append(hasRoom);
+  const hasRoom = document.createElement("label");
+  hasRoom.className = "home-has-room";
+  const hasRoomCheck = document.createElement("input");
+  hasRoomCheck.type = "checkbox";
+  hasRoomCheck.checked = joining;
+  const hasRoomText = document.createElement("span");
+  hasRoomText.textContent = "Đã có phòng";
+  hasRoom.append(hasRoomCheck, hasRoomText);
+  namePanel.append(hasRoom);
 
-    const codeInput = document.createElement("input");
-    codeInput.value = code || "";
-    codeInput.maxLength = 5;
-    codeInput.autocapitalize = "none";
-    codeInput.autocomplete = "off";
-    codeInput.placeholder = "Mã 5 ký tự";
-    const codeField = field("Mã phòng", codeInput);
-    codeField.hidden = !joining;
-    namePanel.append(codeField);
+  const codeInput = document.createElement("input");
+  codeInput.value = code || "";
+  codeInput.maxLength = 5;
+  codeInput.autocapitalize = "none";
+  codeInput.autocomplete = "off";
+  codeInput.placeholder = "Mã 5 ký tự";
+  const codeField = field("Mã phòng", codeInput);
+  codeField.hidden = !joining;
+  namePanel.append(codeField);
 
-    if (error) {
-      const note = document.createElement("p");
-      note.className = "home-error";
-      note.textContent = error;
-      namePanel.append(note);
+  if (error) {
+    const note = document.createElement("p");
+    note.className = "home-error";
+    note.textContent = error;
+    namePanel.append(note);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "home-actions";
+  const action = document.createElement("button");
+  action.type = "submit";
+  actions.append(action);
+  namePanel.append(actions);
+
+  const sync = () => {
+    const okName = isValidName(nameInput.value);
+    if (joining) {
+      action.textContent = busy ? "Đang vào phòng..." : "Vào phòng";
+      action.disabled = busy || !okName || !isRoomCode(codeInput.value);
+    } else {
+      action.textContent = busy ? "Đang tạo phòng..." : "Tạo phòng";
+      action.disabled = busy || !okName;
     }
+  };
 
-    const actions = document.createElement("div");
-    actions.className = "home-actions";
-    const action = document.createElement("button");
-    action.type = "submit";
-    actions.append(action);
-    namePanel.append(actions);
-
-    const sync = () => {
-      const okName = isValidName(nameInput.value);
-      if (joining) {
-        action.textContent = busy ? "Đang vào phòng..." : "Vào phòng";
-        action.disabled = busy || !okName || !isRoomCode(codeInput.value);
-      } else {
-        action.textContent = busy ? "Đang tạo phòng..." : "Tạo phòng";
-        action.disabled = busy || !okName;
-      }
-    };
-
-    const setJoining = (next) => {
-      joining = next;
-      hasRoomCheck.checked = next;
-      codeField.hidden = !next;
-      writeHasRoom(next);
-      sync();
-      if (next) codeInput.focus();
-      else nameInput.focus();
-    };
-
-    nameInput.addEventListener("input", sync);
-    codeInput.addEventListener("input", sync);
-    hasRoomCheck.addEventListener("change", () => {
-      setJoining(hasRoomCheck.checked);
-    });
-    writeHasRoom(joining);
+  const setJoining = (next) => {
+    joining = next;
+    hasRoomCheck.checked = next;
+    codeField.hidden = !next;
+    writeHasRoom(next);
     sync();
+    if (next) codeInput.focus();
+    else nameInput.focus();
+  };
 
-    namePanel.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (action.disabled) return;
-      if (joining) onJoin(nameInput.value, codeInput.value);
-      else onCreate(nameInput.value);
-    });
-  }
+  nameInput.addEventListener("input", sync);
+  codeInput.addEventListener("input", sync);
+  hasRoomCheck.addEventListener("change", () => {
+    setJoining(hasRoomCheck.checked);
+  });
+  writeHasRoom(joining);
+  sync();
+
+  namePanel.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (action.disabled) return;
+    if (joining) onJoin(nameInput.value, codeInput.value);
+    else onCreate(nameInput.value);
+  });
 
   screen.append(namePanel);
   nameInput.addEventListener("input", () => onRemember?.(nameInput.value));
 
   queueMicrotask(() => {
-    if (requireName) {
-      screen.querySelector(".overlay input")?.focus();
-    } else if (code) {
-      screen.querySelector('input[placeholder="Mã 5 ký tự"]')?.focus();
-    } else {
-      nameInput.focus();
-    }
+    if (nameError || !nameInput.value) nameInput.focus();
+    else if (code) codeInput.focus();
+    else nameInput.focus();
   });
 
   return screen;

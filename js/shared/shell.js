@@ -16,6 +16,88 @@ export function styleButton(el, { tone, shape } = {}) {
   if (SHAPE.includes(shape)) el.classList.add(shape);
 }
 
+function normalizePopupBody(content, api) {
+  let value = typeof content === "function" ? content(api) : content;
+  if (value == null) return [];
+  if (Array.isArray(value)) return value.filter(Boolean);
+  if (value instanceof Node) return [value];
+  return [];
+}
+
+function applyPopupTitle(titleEl, title) {
+  titleEl.replaceChildren();
+  if (title instanceof Node) titleEl.append(title);
+  else titleEl.textContent = title == null ? "" : String(title);
+}
+
+/**
+ * Popup dùng chung: title + body + × + bấm ngoài đóng.
+ * Mỗi lần mở tạo overlay mới; đóng thì gỡ. Trả về { close, setTitle, setBody }.
+ */
+export function openPopup({
+  title,
+  body,
+  onClose,
+  sheetClass = "",
+  mount = document.body,
+  allowOutsideClose,
+} = {}) {
+  let closed = false;
+  const overlay = document.createElement("div");
+  overlay.className = "overlay";
+  const frame = document.createElement("div");
+  frame.className = `sheet-frame has-sheet-close${sheetClass ? ` ${sheetClass}` : ""}`;
+  const sheet = document.createElement("div");
+  sheet.className = "sheet";
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "sheet-close";
+  closeBtn.textContent = "×";
+  closeBtn.setAttribute("aria-label", "Đóng");
+
+  const titleEl = document.createElement("strong");
+  titleEl.className = "sheet-title";
+
+  const bodyEl = document.createElement("div");
+  bodyEl.className = "sheet-body";
+
+  const api = {
+    close() {
+      if (closed) return;
+      closed = true;
+      overlay.remove();
+      onClose?.();
+    },
+    setTitle(next) {
+      applyPopupTitle(titleEl, next);
+    },
+    setBody(next) {
+      bodyEl.replaceChildren(...normalizePopupBody(next, api));
+    },
+  };
+
+  applyPopupTitle(titleEl, title);
+  api.setBody(body);
+  closeBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    api.close();
+  });
+  frame.addEventListener("click", (event) => event.stopPropagation());
+  overlay.addEventListener("click", (event) => {
+    if (event.target !== overlay) return;
+    if (allowOutsideClose && !allowOutsideClose()) return;
+    api.close();
+  });
+
+  sheet.append(titleEl, bodyEl);
+  frame.append(closeBtn, sheet);
+  overlay.append(frame);
+  mount.append(overlay);
+  return api;
+}
+
 function typingField(el) {
   if (!(el instanceof HTMLElement)) return null;
   if (el.matches("textarea")) return el;
@@ -27,7 +109,7 @@ function typingField(el) {
 export function bindKeyboardSafeOverlays() {
   const sync = () => {
     const vv = window.visualViewport;
-    const overlays = document.querySelectorAll(".overlay:not([hidden]), .shell-confirm");
+    const overlays = document.querySelectorAll(".overlay:not([hidden])");
     const active = typingField(document.activeElement);
     for (const overlay of overlays) {
       const field = active && overlay.contains(active) ? active : null;
@@ -62,7 +144,7 @@ export function setupShellNav({ onLeave }) {
   }
 
   let mode = "home";
-  let confirm = null;
+  let confirmPopup = null;
 
   function paint() {
     button.dataset.mode = mode;
@@ -72,18 +154,12 @@ export function setupShellNav({ onLeave }) {
   }
 
   function closeConfirm() {
-    confirm?.remove();
-    confirm = null;
+    confirmPopup?.close();
+    confirmPopup = null;
   }
 
   function openConfirm() {
-    if (confirm) return;
-    confirm = document.createElement("div");
-    confirm.className = "shell-confirm";
-    const sheet = document.createElement("div");
-    sheet.className = "shell-confirm-sheet";
-    const note = document.createElement("p");
-    note.textContent = "Thoát phòng?";
+    if (confirmPopup) return;
     const actions = document.createElement("div");
     actions.className = "shell-confirm-actions";
     const stay = document.createElement("button");
@@ -95,16 +171,19 @@ export function setupShellNav({ onLeave }) {
     leave.textContent = "Thoát";
     styleButton(leave, { tone: "red", shape: "wide" });
     actions.append(stay, leave);
-    sheet.append(note, actions);
-    confirm.append(sheet);
-    document.body.append(confirm);
     stay.addEventListener("click", closeConfirm);
     leave.addEventListener("click", () => {
       closeConfirm();
       onLeave?.();
     });
-    confirm.addEventListener("click", closeConfirm);
-    sheet.addEventListener("click", (event) => event.stopPropagation());
+    confirmPopup = openPopup({
+      title: "Thoát phòng?",
+      body: actions,
+      sheetClass: "is-confirm",
+      onClose: () => {
+        confirmPopup = null;
+      },
+    });
   }
 
   button.addEventListener("click", () => {

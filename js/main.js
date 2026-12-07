@@ -3,10 +3,8 @@ import { createGuestSession } from "./guest.js";
 import { createHostSession } from "./host.js";
 import {
   bindKeyboardSafeOverlays,
-  cleanName,
   describeNetError,
   enterRoomUrl,
-  invalidNameMessage,
   isRoomCode,
   makeRoomCode,
   newPlayerId,
@@ -55,27 +53,17 @@ function goHome(error = "", draft = {}) {
   showEntry(error, false, draft);
 }
 
+const EMPTY_NAME_ERROR = "Tên không được để trống.";
+
 function showEntry(error, busy = false, draft = {}) {
   syncShellNav();
   const name = draft.name ?? userName();
-  const roomCode = roomCodeFromPath();
   showHome(root, {
-    error,
+    error: draft.nameError ? "" : error,
+    nameError: draft.nameError || "",
     busy,
     name,
     code: draft.code || "",
-    requireName: Boolean(roomCode) && !busy && !cleanName(name),
-    nameButton: "Vào phòng",
-    onName: (value) => {
-      const kept = setUserName(value);
-      if (!kept) {
-        showEntry(invalidNameMessage());
-        return;
-      }
-      const code = roomCodeFromPath();
-      if (code) startGuest(kept, code);
-      else showEntry("");
-    },
     onRemember: (value) => setUserName(value),
     onCreate: (value) => startHost(value),
     onJoin: (value, code) => startGuest(value, code),
@@ -88,6 +76,10 @@ function boot() {
   const name = userName();
   if (code && name) {
     startGuest(name, code);
+    return;
+  }
+  if (code) {
+    goHome("", { code, nameError: EMPTY_NAME_ERROR });
     return;
   }
   showEntry("");
@@ -119,7 +111,7 @@ async function startHost(rawName) {
   const token = ++attempt;
   const name = setUserName(rawName);
   if (!name) {
-    showEntry(invalidNameMessage(), false, { name: rawName });
+    showEntry("", false, { name: rawName, nameError: EMPTY_NAME_ERROR });
     return;
   }
   const rules = await openRulesConfig();
@@ -174,7 +166,7 @@ async function startGuest(rawName, rawCode) {
   const name = setUserName(rawName);
   const code = normalizeRoomCode(rawCode);
   if (!name) {
-    showEntry(invalidNameMessage(), false, { name: rawName, code: rawCode });
+    goHome("", { name: rawName, code, nameError: EMPTY_NAME_ERROR });
     return;
   }
   if (!isRoomCode(code)) {

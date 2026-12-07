@@ -5,6 +5,7 @@ export {
   bindKeyboardSafeOverlays,
   chevronIcon,
   createRoomCluster,
+  openPopup,
   setupShellNav,
   styleButton,
 } from "./shell.js";

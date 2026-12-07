@@ -1,5 +1,6 @@
-import { chevronIcon, createRoomCluster, styleButton } from "./shared/index.js";
+import { chevronIcon, createRoomCluster, openPopup, styleButton } from "./shared/index.js";
 import { rankLabel } from "./cards.js";
+import { openRulesView } from "./view-config.js";
 
 const SUIT = { spades: "♠", hearts: "♥", diamonds: "♦", clubs: "♣" };
 /** Chỗ 1→2→3→4 theo chiều kim đồng hồ; từ chỗ mình, +1 = bên trái màn hình. */
@@ -67,6 +68,7 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
   let kickId = null;
   let kickGuard = 0;
   let winGlowHandId = null;
+  let activePopup = null;
 
   const screen = document.createElement("section");
   screen.className = "table-screen";
@@ -85,9 +87,13 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
   historyButton.textContent = "Lịch sử";
   tools.append(moveButton, historyButton);
   codeLine.append(createRoomCluster(code), tools);
-  const rulesChip = document.createElement("p");
-  rulesChip.className = "rules-chip";
-  top.append(codeLine, rulesChip);
+  const rulesInfo = document.createElement("button");
+  rulesInfo.type = "button";
+  rulesInfo.className = "rules-info";
+  rulesInfo.textContent = "i";
+  rulesInfo.setAttribute("aria-label", "Luật phòng");
+  rulesInfo.title = "Luật phòng";
+  top.append(codeLine, rulesInfo);
 
   const status = document.createElement("p");
   status.className = "status";
@@ -116,47 +122,55 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
   readyBtn.type = "button";
   styleButton(readyBtn, { tone: "white", shape: "wide" });
   readyBtn.hidden = true;
+  const passBtn = document.createElement("button");
+  passBtn.type = "button";
+  passBtn.classList.add("action-pass");
+  styleButton(passBtn, { tone: "red", shape: "wide" });
+  passBtn.textContent = "Bỏ lượt";
+  passBtn.hidden = true;
   const playBtn = document.createElement("button");
   playBtn.type = "button";
+  playBtn.classList.add("action-play");
   styleButton(playBtn, { tone: "green", shape: "wide" });
   playBtn.textContent = "Đánh";
   playBtn.hidden = true;
-  const passBtn = document.createElement("button");
-  passBtn.type = "button";
-  styleButton(passBtn, { tone: "white", shape: "wide" });
-  passBtn.textContent = "Bỏ";
-  passBtn.hidden = true;
-  bar.append(deal, readyBtn, playBtn, passBtn);
+  bar.append(deal, readyBtn, passBtn, playBtn);
+  screen.append(top, status, felt, bar);
 
-  const overlay = document.createElement("div");
-  overlay.className = "overlay";
-  overlay.hidden = true;
-  const sheet = document.createElement("div");
-  sheet.className = "sheet";
-  overlay.append(sheet);
-  screen.append(top, status, felt, bar, overlay);
-
-  function closeOverlay() {
-    overlay.hidden = true;
+  function clearPopupState() {
+    activePopup = null;
     overlayMode = null;
     detailId = null;
     kickId = null;
-    sheet.classList.remove("is-history");
   }
 
-  function showSheet() {
-    overlay.hidden = false;
+  function closeOverlay() {
+    const popup = activePopup;
+    clearPopupState();
+    popup?.close();
+  }
+
+  function openTablePopup({ title, body, sheetClass = "", mode, allowOutsideClose }) {
+    if (activePopup) {
+      const prev = activePopup;
+      clearPopupState();
+      prev.close();
+    }
+    overlayMode = mode;
+    activePopup = openPopup({
+      title,
+      body,
+      sheetClass,
+      allowOutsideClose,
+      onClose: clearPopupState,
+    });
+    return activePopup;
   }
 
   function confirmKick(seat) {
-    overlayMode = "kick";
     kickId = seat.id;
     kickGuard = Date.now();
     detailId = null;
-    sheet.classList.remove("is-history");
-    sheet.replaceChildren();
-    const title = document.createElement("strong");
-    title.textContent = `Mời ${seat.name} ra khỏi phòng?`;
     const choice = document.createElement("label");
     choice.className = "kick-choice";
     const box = document.createElement("input");
@@ -178,34 +192,52 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
     styleButton(no, { tone: "green", shape: "wide" });
     no.textContent = "Hủy";
     no.addEventListener("click", () => closeOverlay());
-    sheet.append(title, choice, yes, no);
-    showSheet();
+    openTablePopup({
+      title: `Mời ${seat.name} ra khỏi phòng?`,
+      body: [choice, yes, no],
+      mode: "kick",
+      allowOutsideClose: () => Date.now() - kickGuard >= 400,
+    });
   }
 
-  function fillDetail(seat, model) {
-    overlayMode = "detail";
-    sheet.classList.remove("is-history");
-    sheet.replaceChildren();
-    const title = document.createElement("strong");
-    title.className = "detail-name";
-    if (seat.isHostSeat) title.append(hostCrown("detail-crown"));
-    title.append(document.createTextNode(seat.name));
+  function detailBody(seat) {
+    const nodes = [];
     const wins = document.createElement("p");
     wins.textContent = `Thắng: ${seat.wins}`;
-    sheet.append(title, wins);
+    nodes.push(wins);
     if (seat.label && !seat.replayed) {
       const score = document.createElement("p");
       score.textContent = seat.label;
-      sheet.append(score);
+      nodes.push(score);
     }
-    if (model.phase === "lobby" || model.phase === "result") {
-      const rules = document.createElement("p");
-      rules.className = "hint";
-      rules.textContent = model.rulesText || "";
-      if (rules.textContent) sheet.append(rules);
-    }
-    showSheet();
+    return nodes;
   }
+
+  function detailTitle(seat) {
+    const title = document.createElement("span");
+    title.className = "detail-name";
+    if (seat.isHostSeat) title.append(hostCrown("detail-crown"));
+    title.append(document.createTextNode(seat.name));
+    return title;
+  }
+
+  function fillDetail(seat, model) {
+    detailId = seat.id;
+    if (overlayMode === "detail" && activePopup) {
+      activePopup.setTitle(detailTitle(seat));
+      activePopup.setBody(detailBody(seat));
+      return;
+    }
+    openTablePopup({
+      title: detailTitle(seat),
+      body: detailBody(seat),
+      mode: "detail",
+    });
+  }
+
+  rulesInfo.addEventListener("click", () => {
+    openRulesView(lastModel?.rules);
+  });
 
   moveButton.addEventListener("click", () => {
     reordering = !reordering;
@@ -226,21 +258,8 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
   });
   playBtn.addEventListener("click", () => onAction("play"));
   passBtn.addEventListener("click", () => onAction("pass"));
-  overlay.addEventListener("click", () => {
-    if (overlayMode === "kick" && Date.now() - kickGuard < 400) return;
-    closeOverlay();
-  });
-  sheet.addEventListener("click", (event) => event.stopPropagation());
 
-  function showPlayLog(model) {
-    overlayMode = "plays";
-    detailId = null;
-    kickId = null;
-    sheet.classList.remove("is-history");
-    sheet.replaceChildren();
-    const title = document.createElement("strong");
-    title.textContent = "Các nước đi";
-    sheet.append(title);
+  function playLogBody(model) {
     const list = document.createElement("div");
     list.className = "play-log";
     const entries = model.playLog || [];
@@ -249,6 +268,7 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
       empty.className = "hint";
       empty.textContent = "Chưa có nước nào.";
       list.append(empty);
+      return list;
     }
     for (const entry of entries) {
       if (entry.kind === "break") {
@@ -277,24 +297,33 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
       }
       list.append(row);
     }
-    sheet.append(list);
-    showSheet();
+    return list;
+  }
+
+  function showPlayLog(model) {
+    detailId = null;
+    kickId = null;
+    if (overlayMode === "plays" && activePopup) {
+      activePopup.setTitle("Các nước đi");
+      activePopup.setBody(playLogBody(model));
+      return;
+    }
+    openTablePopup({
+      title: "Các nước đi",
+      body: playLogBody(model),
+      mode: "plays",
+    });
   }
 
   function showHistory(entry, handNumber) {
-    overlayMode = "history";
     detailId = null;
     kickId = null;
-    sheet.classList.add("is-history");
 
     function paintPlayers() {
-      sheet.replaceChildren();
-      const head = document.createElement("div");
-      head.className = "history-detail-head";
-      const title = document.createElement("strong");
-      title.textContent = historyLine(entry, handNumber);
-      head.append(title);
+      const nodes = [];
       if (entry.deck?.length) {
+        const head = document.createElement("div");
+        head.className = "history-detail-head";
         const deckBtn = document.createElement("button");
         deckBtn.type = "button";
         styleButton(deckBtn, { tone: "yellow", shape: "square" });
@@ -303,24 +332,39 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
         deckBtn.innerHTML = DECK_ICON;
         deckBtn.addEventListener("click", paintDeck);
         head.append(deckBtn);
+        nodes.push(head);
       }
       const list = document.createElement("div");
       list.className = "history-list";
       const players = (entry.players || []).slice().sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+      const historyLast = typeof entry.lastRank === "number"
+        ? entry.lastRank
+        : Math.max(0, ...players.map((player) => player.rank ?? 0));
       for (const player of players) {
         const row = document.createElement("article");
         row.className = "history-player";
         const name = document.createElement("strong");
-        const label = rankLabel(player.rank ?? 0, players.length);
-        name.textContent = `${label} · ${player.name} · +${player.points ?? 0}`;
+        const label = rankLabel(player.rank ?? 0, players.length, historyLast);
+        name.textContent = `${label} · ${player.name}`;
         row.append(name);
         list.append(row);
       }
-      sheet.append(head, list);
+      nodes.push(list);
+      if (overlayMode === "history" && activePopup) {
+        activePopup.setTitle(historyLine(entry, handNumber));
+        activePopup.setBody(nodes);
+        return;
+      }
+      openTablePopup({
+        title: historyLine(entry, handNumber),
+        body: nodes,
+        sheetClass: "is-history",
+        mode: "history",
+      });
     }
 
     function paintDeck() {
-      sheet.replaceChildren();
+      if (!activePopup || overlayMode !== "history") return;
       const head = document.createElement("div");
       head.className = "history-detail-head";
       const back = document.createElement("button");
@@ -330,9 +374,7 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
       back.setAttribute("aria-label", "Quay lại chi tiết ván");
       back.innerHTML = chevronIcon("left");
       back.addEventListener("click", paintPlayers);
-      const title = document.createElement("strong");
-      title.textContent = "Bộ bài đã xào";
-      head.append(back, title);
+      head.append(back);
       const hint = document.createElement("p");
       hint.className = "history-deck-hint";
       hint.textContent = "Thứ tự từ trên xuống: lá đầu chia trước, theo chỗ 1 → 4, mỗi vòng một lá, đủ 13 vòng.";
@@ -346,11 +388,11 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
         cell.append(num, cardFace({ ...card, up: true }, { size: "tiny" }));
         grid.append(cell);
       });
-      sheet.append(head, hint, grid);
+      activePopup.setTitle("Bộ bài đã xào");
+      activePopup.setBody([head, hint, grid]);
     }
 
     paintPlayers();
-    showSheet();
   }
 
   function fillHistory(model) {
@@ -406,9 +448,15 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
     name.textContent = seat.name;
     head.append(name);
     cell.append(head);
+    if (seat.watching) cell.classList.add("is-watching");
     if (seat.label) {
       const note = document.createElement("p");
       note.className = "meta";
+      if (seat.watching) {
+        note.classList.add("is-watching");
+        note.setAttribute("aria-label", "Chỉ xem");
+        note.title = "Chỉ xem";
+      }
       if (seat.rankTone) note.classList.add(`is-rank-${seat.rankTone}`);
       note.textContent = seat.label;
       cell.append(note);
@@ -457,7 +505,6 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
     if (!screen.isConnected) root.replaceChildren(screen);
     status.hidden = !model.notice;
     status.textContent = model.notice || "";
-    rulesChip.textContent = model.rulesText || "";
     if (historyOpen) reordering = false;
     moveButton.hidden = !model.canReorder || historyOpen;
     moveButton.textContent = reordering ? "Xong" : "Đổi chỗ";
@@ -482,6 +529,23 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
         }
         grid.append(el);
       }
+      const clearCard = document.createElement("div");
+      clearCard.className = "card is-hand is-up is-clear";
+      clearCard.setAttribute("role", "button");
+      clearCard.setAttribute("aria-label", "Bỏ chọn tất cả");
+      clearCard.title = "Bỏ chọn tất cả";
+      if (!dealing && model.phase === "play") {
+        clearCard.classList.add("is-selectable");
+        clearCard.tabIndex = 0;
+        clearCard.addEventListener("click", () => onAction("clearSelection"));
+        clearCard.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onAction("clearSelection");
+          }
+        });
+      }
+      grid.append(clearCard);
       myHand.append(grid);
     }
 
@@ -549,10 +613,15 @@ export function createTableView(root, { code, onAction, onMove, onKick, onToggle
       : null;
     const readyDone = model.action === "ready-done" || model.action === "replay-done";
     const readyLocked = model.action === "replay-locked";
-    readyBtn.hidden = !(readyAction || readyDone || readyLocked);
-    readyBtn.disabled = readyDone || readyLocked;
+    const spectating = model.action === "spectate";
+    readyBtn.hidden = !(readyAction || readyDone || readyLocked || spectating);
+    readyBtn.disabled = readyDone || readyLocked || spectating;
     readyBtn.dataset.action = readyAction || "";
-    readyBtn.textContent = readyDone || readyLocked ? "Đã sẵn sàng" : "Sẵn sàng";
+    readyBtn.textContent = spectating
+      ? "Chỉ xem"
+      : readyDone || readyLocked
+        ? "Đã sẵn sàng"
+        : "Sẵn sàng";
 
     const playing = model.action === "play";
     playBtn.hidden = !playing;
